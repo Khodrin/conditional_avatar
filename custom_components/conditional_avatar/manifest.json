@@ -1,7 +1,7 @@
 {
   "domain": "conditional_avatar",
   "name": "Conditional Avatar",
-  "codeowners": ["@YOUR_GITHUB_USER"],
+  "codeowners": ["Khodrin"],
   "config_flow": true,
   "dependencies": ["file_upload"],
   "documentation": "https://github.com/YOUR_GITHUB_USER/conditional_avatar",
