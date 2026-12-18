@@ -1,0 +1,13 @@
+{
+  "domain": "conditional_avatar",
+  "name": "Conditional Avatar",
+  "codeowners": ["@YOUR_GITHUB_USER"],
+  "config_flow": true,
+  "dependencies": ["file_upload"],
+  "documentation": "https://github.com/YOUR_GITHUB_USER/conditional_avatar",
+  "integration_type": "helper",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/YOUR_GITHUB_USER/conditional_avatar/issues",
+  "requirements": [],
+  "version": "1.2.0"
+}

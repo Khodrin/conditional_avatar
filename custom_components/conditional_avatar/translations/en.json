@@ -1,0 +1,87 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "New conditional avatar",
+        "description": "Create an image entity whose picture changes based on conditions. Rules are added afterwards via the Configure button.",
+        "data": {
+          "name": "Name",
+          "default_image": "Default image (URL or path)",
+          "upload": "…or upload an image"
+        },
+        "data_description": {
+          "default_image": "Shown when no rule matches. A URL (https://…), a /local/… path (from /config/www) or a file path. Ignored if you upload a file."
+        }
+      }
+    },
+    "error": {
+      "image_required": "Enter an image URL/path or upload a file.",
+      "invalid_image": "Could not use this file. Supported: PNG, JPG, GIF, WebP, SVG."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Rules (first match wins)",
+        "description": "{rules}",
+        "menu_options": {
+          "add_rule": "Add a rule",
+          "manage_rule": "Edit, reorder or delete a rule",
+          "default_image": "Change default image",
+          "save": "Save and apply"
+        }
+      },
+      "add_rule": {
+        "title": "Add a rule",
+        "description": "Rules are checked top to bottom; the first whose template is true decides the picture. New rules go to the end – reorder them afterwards.",
+        "data": {
+          "name": "Rule name (optional)",
+          "condition": "Condition (template)",
+          "image": "Image (URL or path)",
+          "upload": "…or upload an image"
+        },
+        "data_description": {
+          "condition": "e.g. {{ is_state('person.anna', 'home') }}",
+          "image": "Ignored if you upload a file."
+        }
+      },
+      "edit_rule": {
+        "title": "Edit rule",
+        "description": "Leave the image fields unchanged to keep the current picture, or upload a new one to replace it.",
+        "data": {
+          "name": "Rule name (optional)",
+          "condition": "Condition (template)",
+          "image": "Image (URL or path)",
+          "upload": "…or upload an image"
+        }
+      },
+      "manage_rule": {
+        "title": "Choose a rule",
+        "data": { "rule": "Rule" }
+      },
+      "rule_menu": {
+        "title": "{rule}",
+        "description": "{rules}",
+        "menu_options": {
+          "edit_rule": "Edit",
+          "move_up": "Move up",
+          "move_down": "Move down",
+          "delete_rule": "Delete",
+          "init": "Back"
+        }
+      },
+      "default_image": {
+        "title": "Default image",
+        "data": {
+          "default_image": "Image (URL or path)",
+          "upload": "…or upload an image"
+        }
+      }
+    },
+    "error": {
+      "invalid_template": "This template is not valid.",
+      "image_required": "Enter an image URL/path or upload a file.",
+      "invalid_image": "Could not use this file. Supported: PNG, JPG, GIF, WebP, SVG."
+    }
+  }
+}
