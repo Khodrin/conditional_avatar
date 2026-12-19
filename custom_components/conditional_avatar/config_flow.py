@@ -14,29 +14,28 @@ from homeassistant.config_entries import (
 )
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import TemplateError
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.selector import (
+    ConditionSelector,
     FileSelector,
     FileSelectorConfig,
     SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
-    TemplateSelector,
-    TemplateSelectorConfig,
     TextSelector,
 )
-from homeassistant.helpers.template import Template
 
 from .const import (
     ALLOWED_EXTENSIONS,
     CONF_DEFAULT_IMAGE,
-    CONF_RULE_CONDITION,
+    CONF_RULE_CONDITIONS,
     CONF_RULE_IMAGE,
     CONF_RULE_NAME,
     CONF_RULES,
     CONF_UPLOAD,
     DOMAIN,
 )
+from .conditions import async_validate_conditions, rule_conditions
 from .storage import async_delete_uploads, async_store_upload, referenced_uploads
 
 _ACCEPT = ",".join(sorted(ALLOWED_EXTENSIONS))
@@ -123,7 +122,14 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
     def _load(self) -> list[dict[str, str]]:
         if self._rules is None:
             opts = self.config_entry.options
-            self._rules = [dict(r) for r in opts.get(CONF_RULES, [])]
+            self._rules = [
+                {
+                    CONF_RULE_NAME: r.get(CONF_RULE_NAME, ""),
+                    CONF_RULE_CONDITIONS: rule_conditions(r),
+                    CONF_RULE_IMAGE: r[CONF_RULE_IMAGE],
+                }
+                for r in opts.get(CONF_RULES, [])
+            ]
             self._default = opts.get(CONF_DEFAULT_IMAGE, "")
         return self._rules
 
@@ -162,9 +168,7 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
         return vol.Schema(
             {
                 vol.Optional(CONF_RULE_NAME): TextSelector(),
-                vol.Required(CONF_RULE_CONDITION): TemplateSelector(
-                    TemplateSelectorConfig()
-                ),
+                vol.Required(CONF_RULE_CONDITIONS): ConditionSelector(),
                 vol.Optional(CONF_RULE_IMAGE): TextSelector(),
                 vol.Optional(CONF_UPLOAD): _upload_selector(),
             }
@@ -179,11 +183,15 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
         """Shared add/edit handling. Returns (rule, None) or (None, form)."""
         errors: dict[str, str] = {}
         if user_input is not None:
+            conditions = user_input.get(CONF_RULE_CONDITIONS) or []
             try:
-                Template(user_input[CONF_RULE_CONDITION], self.hass).ensure_valid()
-            except TemplateError:
-                errors[CONF_RULE_CONDITION] = "invalid_template"
-            else:
+                if not conditions:
+                    errors[CONF_RULE_CONDITIONS] = "conditions_required"
+                else:
+                    await async_validate_conditions(self.hass, conditions)
+            except (vol.Invalid, HomeAssistantError):
+                errors[CONF_RULE_CONDITIONS] = "invalid_condition"
+            if not errors:
                 image = await _image_from_input(
                     self.hass, user_input, CONF_RULE_IMAGE, errors
                 )
@@ -191,7 +199,7 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
                     return (
                         {
                             CONF_RULE_NAME: user_input.get(CONF_RULE_NAME, ""),
-                            CONF_RULE_CONDITION: user_input[CONF_RULE_CONDITION],
+                            CONF_RULE_CONDITIONS: conditions,
                             CONF_RULE_IMAGE: image,
                         },
                         None,

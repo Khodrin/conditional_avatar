@@ -1,37 +1,56 @@
-"""Image entity whose picture changes depending on template conditions."""
+"""Image entity whose picture changes depending on conditions."""
 
 from __future__ import annotations
 
 import logging
 import mimetypes
+import os
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from homeassistant.components.image import ImageEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
-from homeassistant.exceptions import TemplateError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import (
     TrackTemplate,
     TrackTemplateResult,
+    async_track_state_change_event,
     async_track_template_result,
+    async_track_time_interval,
 )
-from homeassistant.helpers.template import Template, result_as_boolean
+from homeassistant.helpers.template import Template
 from homeassistant.util import dt as dt_util
 
+from .conditions import (
+    async_build_test,
+    async_validate_conditions,
+    collect_dependencies,
+    rule_conditions,
+)
 from .const import (
     CONF_DEFAULT_IMAGE,
-    CONF_RULE_CONDITION,
     CONF_RULE_IMAGE,
     CONF_RULE_NAME,
     CONF_RULES,
+    DOMAIN,
     UPLOAD_PREFIX,
 )
 from .storage import resolve_upload
 
 _LOGGER = logging.getLogger(__name__)
+
+
+@dataclass
+class _Rule:
+    name: str
+    image: str
+    test: Callable[[], bool]
 
 
 async def async_setup_entry(
@@ -44,7 +63,7 @@ async def async_setup_entry(
 
 
 class ConditionalAvatarImage(ImageEntity):
-    """An image entity: first rule whose template is true wins, else default."""
+    """First rule whose conditions all pass decides the picture; else default."""
 
     _attr_should_poll = False
     _attr_has_entity_name = True
@@ -54,21 +73,18 @@ class ConditionalAvatarImage(ImageEntity):
         super().__init__(hass)
         self._entry = entry
         self._attr_unique_id = entry.entry_id
-        self._attr_device_info = None
-
-        options = entry.options
-        self._default = options.get(
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry.entry_id)},
+            name=entry.title,
+            entry_type=DeviceEntryType.SERVICE,
+        )
+        self._default: str = entry.options.get(
             CONF_DEFAULT_IMAGE, entry.data.get(CONF_DEFAULT_IMAGE, "")
         )
-        self._rules: list[tuple[str, Template, str]] = [
-            (
-                rule.get(CONF_RULE_NAME) or f"rule_{idx + 1}",
-                Template(rule[CONF_RULE_CONDITION], hass),
-                rule[CONF_RULE_IMAGE],
-            )
-            for idx, rule in enumerate(options.get(CONF_RULES, []))
-        ]
-
+        self._raw_rules: list[dict[str, Any]] = list(
+            entry.options.get(CONF_RULES, [])
+        )
+        self._rules: list[_Rule] = []
         self._source: str = ""
         self._active_rule: str | None = None
         self._cache: tuple[str, bytes] | None = None
@@ -78,14 +94,55 @@ class ConditionalAvatarImage(ImageEntity):
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
+
+        entities: set[str] = set()
+        templates: list[Template] = []
+        for idx, raw in enumerate(self._raw_rules):
+            name = raw.get(CONF_RULE_NAME) or f"rule_{idx + 1}"
+            try:
+                validated = await async_validate_conditions(
+                    self.hass, rule_conditions(raw)
+                )
+                test = await async_build_test(
+                    self.hass, validated, f"{self.entity_id} {name}"
+                )
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.error("Skipping rule '%s': invalid conditions (%s)", name, err)
+                continue
+            collect_dependencies(validated, entities, templates)
+            self._rules.append(_Rule(name, raw[CONF_RULE_IMAGE], test))
+
         self._evaluate()
-        if self._rules:
+
+        if entities:
+            self.async_on_remove(
+                async_track_state_change_event(
+                    self.hass, sorted(entities), self._handle_state_event
+                )
+            )
+        if templates:
             tracker = async_track_template_result(
                 self.hass,
-                [TrackTemplate(tpl, None) for _, tpl, _ in self._rules],
+                [TrackTemplate(tpl, None) for tpl in templates],
                 self._handle_template_update,
             )
             self.async_on_remove(tracker.async_remove)
+        if self._rules:
+            # Covers time/sun/area-target conditions that have no entity to watch.
+            self.async_on_remove(
+                async_track_time_interval(
+                    self.hass, self._handle_tick, timedelta(minutes=1)
+                )
+            )
+
+    @callback
+    def _refresh(self) -> None:
+        if self._evaluate():
+            self.async_write_ha_state()
+
+    @callback
+    def _handle_state_event(self, event: Event[EventStateChangedData]) -> None:
+        self._refresh()
 
     @callback
     def _handle_template_update(
@@ -93,8 +150,11 @@ class ConditionalAvatarImage(ImageEntity):
         event: Event[EventStateChangedData] | None,
         updates: list[TrackTemplateResult],
     ) -> None:
-        if self._evaluate():
-            self.async_write_ha_state()
+        self._refresh()
+
+    @callback
+    def _handle_tick(self, now: datetime) -> None:
+        self._refresh()
 
     # ----- logic ---------------------------------------------------------
 
@@ -102,14 +162,14 @@ class ConditionalAvatarImage(ImageEntity):
     def _evaluate(self) -> bool:
         """Pick the image. Returns True if the picture changed."""
         source, active = self._default, None
-        for name, template, image in self._rules:
+        for rule in self._rules:
             try:
-                rendered = template.async_render(parse_result=False)
-            except TemplateError as err:
-                _LOGGER.warning("Rule '%s' failed to render: %s", name, err)
+                passed = rule.test()
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning("Rule '%s' failed: %s", rule.name, err)
                 continue
-            if result_as_boolean(rendered):
-                source, active = image, name
+            if passed:
+                source, active = rule.image, rule.name
                 break
 
         self._active_rule = active
@@ -118,7 +178,8 @@ class ConditionalAvatarImage(ImageEntity):
 
         self._source = source
         self._cache = None
-        guessed, _ = mimetypes.guess_type(source.split("?")[0])
+        ext = os.path.splitext(source.split("?")[0])[1]
+        guessed = mimetypes.guess_type(f"image{ext}")[0] if ext else None
         self._attr_content_type = guessed or "image/png"
         self._attr_image_last_updated = dt_util.utcnow()
         return True
@@ -159,17 +220,24 @@ class ConditionalAvatarImage(ImageEntity):
                 return None
 
         path = self._resolve_path(source)
-        if not path.is_file():
-            _LOGGER.error("Image file %s does not exist", path)
-            return None
-        if not self.hass.config.is_allowed_path(str(path)):
-            _LOGGER.error("Path %s is not allowed (see allowlist_external_dirs)", path)
-            return None
+        trusted = source.startswith(UPLOAD_PREFIX)  # our own storage folder
         try:
-            return await self.hass.async_add_executor_job(path.read_bytes)
+            return await self.hass.async_add_executor_job(
+                self._read_file, path, trusted
+            )
         except OSError as err:
             _LOGGER.error("Could not read image %s: %s", path, err)
             return None
+
+    def _read_file(self, path: Path, trusted: bool) -> bytes:
+        # Uploads live in .storage/ which is NOT on HA's external-path
+        # allowlist, so only user-supplied paths are checked against it.
+        if not trusted and not self.hass.config.is_allowed_path(str(path)):
+            raise PermissionError(
+                "path is not allowed - put the file in <config>/www "
+                "(use /local/...) or add its folder to allowlist_external_dirs"
+            )
+        return path.read_bytes()
 
     def _resolve_path(self, source: str) -> Path:
         if source.startswith(UPLOAD_PREFIX):

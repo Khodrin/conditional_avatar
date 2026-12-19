@@ -33,16 +33,16 @@
       },
       "add_rule": {
         "title": "Add a rule",
-        "description": "Rules are checked top to bottom; the first whose template is true decides the picture. New rules go to the end – reorder them afterwards.",
+        "description": "Rules are checked top to bottom; the first rule whose conditions all pass decides the picture. New rules go to the end – reorder them afterwards.",
         "data": {
           "name": "Rule name (optional)",
-          "condition": "Condition (template)",
           "image": "Image (URL or path)",
-          "upload": "…or upload an image"
+          "upload": "…or upload an image",
+          "conditions": "Conditions"
         },
         "data_description": {
-          "condition": "e.g. {{ is_state('person.anna', 'home') }}",
-          "image": "Ignored if you upload a file."
+          "image": "Ignored if you upload a file.",
+          "conditions": "All conditions must be true (AND). Use \"Or\"/\"Not\" groups for more complex logic; the Template condition is available too."
         }
       },
       "edit_rule": {
@@ -50,14 +50,19 @@
         "description": "Leave the image fields unchanged to keep the current picture, or upload a new one to replace it.",
         "data": {
           "name": "Rule name (optional)",
-          "condition": "Condition (template)",
           "image": "Image (URL or path)",
-          "upload": "…or upload an image"
+          "upload": "…or upload an image",
+          "conditions": "Conditions"
+        },
+        "data_description": {
+          "conditions": "All conditions must be true (AND). Use \"Or\"/\"Not\" groups for more complex logic; the Template condition is available too."
         }
       },
       "manage_rule": {
         "title": "Choose a rule",
-        "data": { "rule": "Rule" }
+        "data": {
+          "rule": "Rule"
+        }
       },
       "rule_menu": {
         "title": "{rule}",
@@ -79,9 +84,10 @@
       }
     },
     "error": {
-      "invalid_template": "This template is not valid.",
       "image_required": "Enter an image URL/path or upload a file.",
-      "invalid_image": "Could not use this file. Supported: PNG, JPG, GIF, WebP, SVG."
+      "invalid_image": "Could not use this file. Supported: PNG, JPG, GIF, WebP, SVG.",
+      "invalid_condition": "One of the conditions is not valid.",
+      "conditions_required": "Add at least one condition."
     }
   }
 }
