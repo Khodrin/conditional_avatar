@@ -8,7 +8,7 @@ from datetime import time, timedelta
 from typing import Any
 
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import condition
+from homeassistant.helpers import condition, config_validation as cv
 from homeassistant.helpers.template import Template
 
 from .const import CONF_RULE_CONDITION, CONF_RULE_CONDITIONS, CONF_RULE_TEMPLATE
@@ -62,10 +62,16 @@ def rule_conditions(rule: dict[str, Any]) -> list[dict[str, Any]]:
 async def async_validate_conditions(
     hass: HomeAssistant, conditions: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
-    """Validate raw condition configs (raises on invalid)."""
+    """Validate raw (plain) condition configs and return runnable ones.
+
+    Two steps, exactly like automations do: the config schema first (this is
+    what turns template strings into Template objects, "for" into timedelta,
+    ...), then the condition platform validation. Raises on invalid input.
+    """
+    schema_checked = cv.CONDITIONS_SCHEMA(conditions)
     return [
         await condition.async_validate_condition_config(hass, cfg)
-        for cfg in conditions
+        for cfg in schema_checked
     ]
 
 
