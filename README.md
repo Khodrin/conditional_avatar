@@ -20,12 +20,23 @@ Copy `custom_components/conditional_avatar` into `<config>/custom_components/` a
 
 Create an avatar with a name and a default image, then click **Configure** on it to manage rules:
 
-- **Add a rule** – conditions plus an image. The condition editor is the same one used in the automation editor (State, Numeric state, Time, Sun, Zone, Template, And/Or/Not …); all conditions in a rule must pass.
+- **Add a rule** – three short steps: (1) name and an optional plain **template condition**, (2) optional **visual conditions** using the same editor as automations (State, Numeric state, Time, Sun, Zone, Template, And/Or/Not …), (3) the image. All conditions of a rule (template + visual ones) must pass.
 - **Edit, reorder or delete** – pick a rule, then Edit / Move up / Move down / Delete.
 - **Change default image**
 - **Save and apply** – nothing changes until you save.
 
 Rules are evaluated top to bottom; **the first rule whose conditions pass wins**, otherwise the default image is shown. The picture updates instantly when an entity or template used in a condition changes; time/sun conditions are re-checked every minute.
+
+## Troubleshooting
+
+- The entity's attributes show `active_rule` and, if a rule's conditions could not be loaded, `invalid_rules`; the reason is logged as *Skipping rule …*.
+- For details of every picture change enable debug logging:
+  ```yaml
+  logger:
+    logs:
+      custom_components.conditional_avatar: debug
+  ```
+- You can test a template in **Developer tools → Template** first.
 
 ## Image sources
 

@@ -13,3 +13,5 @@ UPLOAD_PREFIX = "upload:"
 ALLOWED_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"}
 
 CONF_RULE_CONDITIONS = "conditions"  # list of automation-style conditions
+
+CONF_RULE_TEMPLATE = "template"  # optional plain Jinja template condition

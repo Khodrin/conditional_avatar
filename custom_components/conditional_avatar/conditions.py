@@ -11,7 +11,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import condition
 from homeassistant.helpers.template import Template
 
-from .const import CONF_RULE_CONDITION, CONF_RULE_CONDITIONS
+from .const import CONF_RULE_CONDITION, CONF_RULE_CONDITIONS, CONF_RULE_TEMPLATE
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -46,14 +46,17 @@ def to_plain(value: Any) -> Any:
 
 
 def rule_conditions(rule: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return a rule's conditions, upgrading the legacy single-template form."""
-    conditions = rule.get(CONF_RULE_CONDITIONS)
-    if conditions:
-        return to_plain(list(conditions))
-    legacy = rule.get(CONF_RULE_CONDITION)
-    if legacy:
-        return [{"condition": "template", "value_template": legacy}]
-    return []
+    """All conditions of a rule: editor conditions plus the plain template.
+
+    The legacy single-template key ("condition") is treated like "template".
+    """
+    conditions = to_plain(list(rule.get(CONF_RULE_CONDITIONS) or []))
+    template = rule.get(CONF_RULE_TEMPLATE) or rule.get(CONF_RULE_CONDITION)
+    if template:
+        conditions.append(
+            {"condition": "template", "value_template": to_plain(template)}
+        )
+    return conditions
 
 
 async def async_validate_conditions(

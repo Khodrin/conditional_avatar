@@ -85,6 +85,7 @@ class ConditionalAvatarImage(ImageEntity):
             entry.options.get(CONF_RULES, [])
         )
         self._rules: list[_Rule] = []
+        self._invalid: list[str] = []
         self._source: str = ""
         self._active_rule: str | None = None
         self._cache: tuple[str, bytes] | None = None
@@ -108,6 +109,7 @@ class ConditionalAvatarImage(ImageEntity):
                 )
             except Exception as err:  # noqa: BLE001
                 _LOGGER.error("Skipping rule '%s': invalid conditions (%s)", name, err)
+                self._invalid.append(name)
                 continue
             collect_dependencies(validated, entities, templates)
             self._rules.append(_Rule(name, raw[CONF_RULE_IMAGE], test))
@@ -182,14 +184,20 @@ class ConditionalAvatarImage(ImageEntity):
         guessed = mimetypes.guess_type(f"image{ext}")[0] if ext else None
         self._attr_content_type = guessed or "image/png"
         self._attr_image_last_updated = dt_util.utcnow()
+        _LOGGER.debug(
+            "%s: now showing %s (%s)", self.entity_id, source, active or "default"
+        )
         return True
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        return {
+        attrs: dict[str, Any] = {
             "active_rule": self._active_rule or "default",
             "source": self._source,
         }
+        if self._invalid:
+            attrs["invalid_rules"] = self._invalid
+        return attrs
 
     # ----- image loading -------------------------------------------------
 

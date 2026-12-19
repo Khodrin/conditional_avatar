@@ -32,25 +32,22 @@
         }
       },
       "add_rule": {
-        "title": "Add a rule – conditions",
-        "description": "Rules are checked top to bottom; the first rule whose conditions all pass decides the picture. You choose the image on the next step. New rules go to the end – reorder them afterwards.",
+        "title": "Add a rule",
+        "description": "Give the rule a name and, optionally, a template condition. The next step lets you add more conditions with the visual editor. Rules are checked top to bottom and the first rule whose conditions all pass decides the picture.",
         "data": {
           "name": "Rule name (optional)",
-          "conditions": "Conditions"
+          "template": "Template condition (optional)"
         },
         "data_description": {
-          "conditions": "All conditions must be true (AND). Use \"Or\"/\"Not\" groups for more complex logic; the Template condition is available too."
+          "template": "A Jinja template that must render true. Plain editor – pasting works here."
         }
       },
       "edit_rule": {
-        "title": "Edit rule – conditions",
-        "description": "Change the name or conditions. The image is shown on the next step.",
+        "title": "Edit rule",
+        "description": "Change the name or template condition. Conditions and the image follow on the next steps.",
         "data": {
           "name": "Rule name (optional)",
-          "conditions": "Conditions"
-        },
-        "data_description": {
-          "conditions": "All conditions must be true (AND). Use \"Or\"/\"Not\" groups for more complex logic; the Template condition is available too."
+          "template": "Template condition (optional)"
         }
       },
       "manage_rule": {
@@ -84,13 +81,21 @@
           "image": "Image (URL or path)",
           "upload": "…or upload an image"
         }
+      },
+      "rule_conditions": {
+        "title": "Additional conditions",
+        "description": "Optional: add conditions with the visual editor. Together with the template from the previous step, ALL of them must pass. At least a template or one condition is required.",
+        "data": {
+          "conditions": "Conditions"
+        }
       }
     },
     "error": {
       "image_required": "Enter an image URL/path or upload a file.",
       "invalid_image": "Could not use this file. Supported: PNG, JPG, GIF, WebP, SVG.",
       "invalid_condition": "One of the conditions is not valid.",
-      "conditions_required": "Add at least one condition."
+      "conditions_required": "Enter a template on the previous step or add at least one condition.",
+      "invalid_template": "This template is not valid."
     }
   }
 }
