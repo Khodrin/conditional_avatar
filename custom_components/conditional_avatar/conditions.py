@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from datetime import time, timedelta
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -15,11 +16,40 @@ from .const import CONF_RULE_CONDITION, CONF_RULE_CONDITIONS
 _LOGGER = logging.getLogger(__name__)
 
 
+def to_plain(value: Any) -> Any:
+    """Convert validated condition data back into JSON-safe plain data.
+
+    The condition selector returns *validated* configs, in which templates are
+    Template objects, "for:" is a timedelta and times are time objects. None of
+    that can be stored in options or sent to the frontend, so turn it back into
+    the form the editor itself produces.
+    """
+    if isinstance(value, Template):
+        return value.template
+    if isinstance(value, Mapping):
+        return {str(k): to_plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return [to_plain(v) for v in value]
+    if isinstance(value, timedelta):
+        total = value.total_seconds()
+        seconds = total % 60
+        return {
+            "hours": int(total // 3600),
+            "minutes": int(total % 3600 // 60),
+            "seconds": int(seconds) if seconds == int(seconds) else seconds,
+        }
+    if isinstance(value, time):
+        return value.isoformat()
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    return str(value)
+
+
 def rule_conditions(rule: dict[str, Any]) -> list[dict[str, Any]]:
     """Return a rule's conditions, upgrading the legacy single-template form."""
     conditions = rule.get(CONF_RULE_CONDITIONS)
     if conditions:
-        return list(conditions)
+        return to_plain(list(conditions))
     legacy = rule.get(CONF_RULE_CONDITION)
     if legacy:
         return [{"condition": "template", "value_template": legacy}]

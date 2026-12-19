@@ -35,7 +35,7 @@ from .const import (
     CONF_UPLOAD,
     DOMAIN,
 )
-from .conditions import async_validate_conditions, rule_conditions
+from .conditions import async_validate_conditions, rule_conditions, to_plain
 from .storage import async_delete_uploads, async_store_upload, referenced_uploads
 
 _ACCEPT = ",".join(sorted(ALLOWED_EXTENSIONS))
@@ -174,7 +174,7 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
-            conditions = user_input.get(CONF_RULE_CONDITIONS) or []
+            conditions = to_plain(user_input.get(CONF_RULE_CONDITIONS) or [])
             try:
                 if not conditions:
                     errors[CONF_RULE_CONDITIONS] = "conditions_required"
