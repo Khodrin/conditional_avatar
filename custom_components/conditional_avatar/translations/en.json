@@ -32,26 +32,21 @@
         }
       },
       "add_rule": {
-        "title": "Add a rule",
-        "description": "Rules are checked top to bottom; the first rule whose conditions all pass decides the picture. New rules go to the end – reorder them afterwards.",
+        "title": "Add a rule – conditions",
+        "description": "Rules are checked top to bottom; the first rule whose conditions all pass decides the picture. You choose the image on the next step. New rules go to the end – reorder them afterwards.",
         "data": {
           "name": "Rule name (optional)",
-          "image": "Image (URL or path)",
-          "upload": "…or upload an image",
           "conditions": "Conditions"
         },
         "data_description": {
-          "image": "Ignored if you upload a file.",
           "conditions": "All conditions must be true (AND). Use \"Or\"/\"Not\" groups for more complex logic; the Template condition is available too."
         }
       },
       "edit_rule": {
-        "title": "Edit rule",
-        "description": "Leave the image fields unchanged to keep the current picture, or upload a new one to replace it.",
+        "title": "Edit rule – conditions",
+        "description": "Change the name or conditions. The image is shown on the next step.",
         "data": {
           "name": "Rule name (optional)",
-          "image": "Image (URL or path)",
-          "upload": "…or upload an image",
           "conditions": "Conditions"
         },
         "data_description": {
@@ -65,8 +60,8 @@
         }
       },
       "rule_menu": {
-        "title": "{rule}",
-        "description": "{rules}",
+        "title": "Manage rule",
+        "description": "Selected: {rule}\n\n{rules}",
         "menu_options": {
           "edit_rule": "Edit",
           "move_up": "Move up",
@@ -79,6 +74,14 @@
         "title": "Default image",
         "data": {
           "default_image": "Image (URL or path)",
+          "upload": "…or upload an image"
+        }
+      },
+      "rule_image": {
+        "title": "Rule image",
+        "description": "Enter an image URL/path or upload a file. When editing, leave the field unchanged to keep the current picture.",
+        "data": {
+          "image": "Image (URL or path)",
           "upload": "…or upload an image"
         }
       }

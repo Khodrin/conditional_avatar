@@ -118,6 +118,8 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
         self._rules: list[dict[str, str]] | None = None
         self._default: str = ""
         self._selected: int = 0
+        self._draft: dict[str, Any] = {}
+        self._editing: bool = False
 
     def _load(self) -> list[dict[str, str]]:
         if self._rules is None:
@@ -162,25 +164,14 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
             description_placeholders={"rules": self._summary()},
         )
 
-    # ----- add / edit ----------------------------------------------------
+    # ----- add / edit (step 1: name + conditions, step 2: image) -----------
 
-    def _rule_schema(self) -> vol.Schema:
-        return vol.Schema(
-            {
-                vol.Optional(CONF_RULE_NAME): TextSelector(),
-                vol.Required(CONF_RULE_CONDITIONS): ConditionSelector(),
-                vol.Optional(CONF_RULE_IMAGE): TextSelector(),
-                vol.Optional(CONF_UPLOAD): _upload_selector(),
-            }
-        )
-
-    async def _async_rule_form(
+    async def _async_rule_basics(
         self,
         step_id: str,
         user_input: dict[str, Any] | None,
         suggested: dict[str, Any] | None,
-    ) -> tuple[dict[str, str] | None, ConfigFlowResult | None]:
-        """Shared add/edit handling. Returns (rule, None) or (None, form)."""
+    ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
             conditions = user_input.get(CONF_RULE_CONDITIONS) or []
@@ -192,50 +183,82 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
             except (vol.Invalid, HomeAssistantError):
                 errors[CONF_RULE_CONDITIONS] = "invalid_condition"
             if not errors:
-                image = await _image_from_input(
-                    self.hass, user_input, CONF_RULE_IMAGE, errors
-                )
-                if image:
-                    return (
-                        {
-                            CONF_RULE_NAME: user_input.get(CONF_RULE_NAME, ""),
-                            CONF_RULE_CONDITIONS: conditions,
-                            CONF_RULE_IMAGE: image,
-                        },
-                        None,
-                    )
-        form = self.async_show_form(
+                self._draft = {
+                    CONF_RULE_NAME: user_input.get(CONF_RULE_NAME, ""),
+                    CONF_RULE_CONDITIONS: conditions,
+                }
+                return await self.async_step_rule_image()
+
+        schema = vol.Schema(
+            {
+                vol.Optional(CONF_RULE_NAME): TextSelector(),
+                vol.Required(CONF_RULE_CONDITIONS): ConditionSelector(),
+            }
+        )
+        return self.async_show_form(
             step_id=step_id,
             data_schema=self.add_suggested_values_to_schema(
-                self._rule_schema(), _suggest(user_input) or suggested
+                schema, user_input or suggested
             ),
             errors=errors,
         )
-        return None, form
 
     async def async_step_add_rule(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        rules = self._load()
-        rule, form = await self._async_rule_form("add_rule", user_input, None)
-        if rule is None:
-            assert form is not None
-            return form
-        rules.append(rule)
-        return await self.async_step_init()
+        self._load()
+        self._editing = False
+        return await self._async_rule_basics("add_rule", user_input, None)
 
     async def async_step_edit_rule(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         rules = self._load()
-        rule, form = await self._async_rule_form(
-            "edit_rule", user_input, rules[self._selected]
+        self._editing = True
+        rule = rules[self._selected]
+        return await self._async_rule_basics(
+            "edit_rule",
+            user_input,
+            {
+                CONF_RULE_NAME: rule.get(CONF_RULE_NAME, ""),
+                CONF_RULE_CONDITIONS: rule[CONF_RULE_CONDITIONS],
+            },
         )
-        if rule is None:
-            assert form is not None
-            return form
-        rules[self._selected] = rule
-        return await self.async_step_rule_menu()
+
+    async def async_step_rule_image(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        rules = self._load()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            image = await _image_from_input(
+                self.hass, user_input, CONF_RULE_IMAGE, errors
+            )
+            if image:
+                rule = {**self._draft, CONF_RULE_IMAGE: image}
+                if self._editing:
+                    rules[self._selected] = rule
+                    return await self.async_step_rule_menu()
+                rules.append(rule)
+                return await self.async_step_init()
+
+        if user_input is None and self._editing:
+            suggested: dict[str, Any] | None = {
+                CONF_RULE_IMAGE: rules[self._selected][CONF_RULE_IMAGE]
+            }
+        else:
+            suggested = _suggest(user_input)
+        schema = vol.Schema(
+            {
+                vol.Optional(CONF_RULE_IMAGE): TextSelector(),
+                vol.Optional(CONF_UPLOAD): _upload_selector(),
+            }
+        )
+        return self.async_show_form(
+            step_id="rule_image",
+            data_schema=self.add_suggested_values_to_schema(schema, suggested),
+            errors=errors,
+        )
 
     # ----- manage a single rule (reorder / edit / delete) ------------------
 
