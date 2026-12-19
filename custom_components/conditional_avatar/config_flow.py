@@ -14,7 +14,7 @@ from homeassistant.config_entries import (
 )
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import HomeAssistantError, TemplateError
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.selector import (
     ConditionSelector,
     FileSelector,
@@ -22,11 +22,8 @@ from homeassistant.helpers.selector import (
     SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
-    TemplateSelector,
-    TemplateSelectorConfig,
     TextSelector,
 )
-from homeassistant.helpers.template import Template
 
 from .const import (
     ALLOWED_EXTENSIONS,
@@ -125,20 +122,23 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
         self._draft: dict[str, Any] = {}
         self._editing: bool = False
 
+    @staticmethod
+    def _normalise(rule: dict[str, Any]) -> dict[str, Any]:
+        """Rule as shown in the editor: one list of conditions."""
+        conditions = to_plain(rule.get(CONF_RULE_CONDITIONS) or [])
+        template = to_plain(rule.get(CONF_RULE_TEMPLATE) or rule.get("condition") or "")
+        if template:
+            conditions.append({"condition": "template", "value_template": template})
+        return {
+            CONF_RULE_NAME: rule.get(CONF_RULE_NAME, ""),
+            CONF_RULE_CONDITIONS: conditions,
+            CONF_RULE_IMAGE: rule[CONF_RULE_IMAGE],
+        }
+
     def _load(self) -> list[dict[str, str]]:
         if self._rules is None:
             opts = self.config_entry.options
-            self._rules = [
-                {
-                    CONF_RULE_NAME: r.get(CONF_RULE_NAME, ""),
-                    CONF_RULE_TEMPLATE: to_plain(
-                        r.get(CONF_RULE_TEMPLATE) or r.get("condition") or ""
-                    ),
-                    CONF_RULE_CONDITIONS: to_plain(r.get(CONF_RULE_CONDITIONS) or []),
-                    CONF_RULE_IMAGE: r[CONF_RULE_IMAGE],
-                }
-                for r in opts.get(CONF_RULES, [])
-            ]
+            self._rules = [self._normalise(r) for r in opts.get(CONF_RULES, [])]
             self._default = opts.get(CONF_DEFAULT_IMAGE, "")
         return self._rules
 
@@ -171,8 +171,7 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
             description_placeholders={"rules": self._summary()},
         )
 
-    # ----- add / edit -------------------------------------------------------
-    # step 1: name + plain template | step 2: visual conditions | step 3: image
+    # ----- add / edit (step 1: name + conditions, step 2: image) -----------
 
     async def _async_rule_basics(
         self,
@@ -182,25 +181,25 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
-            template = (user_input.get(CONF_RULE_TEMPLATE) or "").strip()
-            if template:
-                try:
-                    Template(template, self.hass).ensure_valid()
-                except TemplateError:
-                    errors[CONF_RULE_TEMPLATE] = "invalid_template"
+            conditions = to_plain(user_input.get(CONF_RULE_CONDITIONS) or [])
+            try:
+                if not conditions:
+                    errors[CONF_RULE_CONDITIONS] = "conditions_required"
+                else:
+                    await async_validate_conditions(self.hass, conditions)
+            except (vol.Invalid, HomeAssistantError):
+                errors[CONF_RULE_CONDITIONS] = "invalid_condition"
             if not errors:
                 self._draft = {
                     CONF_RULE_NAME: user_input.get(CONF_RULE_NAME, ""),
-                    CONF_RULE_TEMPLATE: template,
+                    CONF_RULE_CONDITIONS: conditions,
                 }
-                return await self.async_step_rule_conditions()
+                return await self.async_step_rule_image()
 
         schema = vol.Schema(
             {
                 vol.Optional(CONF_RULE_NAME): TextSelector(),
-                vol.Optional(CONF_RULE_TEMPLATE): TemplateSelector(
-                    TemplateSelectorConfig()
-                ),
+                vol.Required(CONF_RULE_CONDITIONS): ConditionSelector(),
             }
         )
         return self.async_show_form(
@@ -229,39 +228,8 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
             user_input,
             {
                 CONF_RULE_NAME: rule.get(CONF_RULE_NAME, ""),
-                CONF_RULE_TEMPLATE: rule.get(CONF_RULE_TEMPLATE, ""),
+                CONF_RULE_CONDITIONS: rule[CONF_RULE_CONDITIONS],
             },
-        )
-
-    async def async_step_rule_conditions(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        rules = self._load()
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            conditions = to_plain(user_input.get(CONF_RULE_CONDITIONS) or [])
-            if not conditions and not self._draft.get(CONF_RULE_TEMPLATE):
-                errors[CONF_RULE_CONDITIONS] = "conditions_required"
-            elif conditions:
-                try:
-                    await async_validate_conditions(self.hass, conditions)
-                except (vol.Invalid, HomeAssistantError):
-                    errors[CONF_RULE_CONDITIONS] = "invalid_condition"
-            if not errors:
-                self._draft[CONF_RULE_CONDITIONS] = conditions
-                return await self.async_step_rule_image()
-
-        if user_input is None and self._editing:
-            suggested: dict[str, Any] | None = {
-                CONF_RULE_CONDITIONS: rules[self._selected][CONF_RULE_CONDITIONS]
-            }
-        else:
-            suggested = user_input
-        schema = vol.Schema({vol.Optional(CONF_RULE_CONDITIONS): ConditionSelector()})
-        return self.async_show_form(
-            step_id="rule_conditions",
-            data_schema=self.add_suggested_values_to_schema(schema, suggested),
-            errors=errors,
         )
 
     async def async_step_rule_image(

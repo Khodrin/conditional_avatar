@@ -24,7 +24,8 @@ from homeassistant.helpers.event import (
     async_track_template_result,
     async_track_time_interval,
 )
-from homeassistant.helpers.template import Template
+from homeassistant.exceptions import TemplateError
+from homeassistant.helpers.template import Template, result_as_boolean
 from homeassistant.util import dt as dt_util
 
 from .conditions import (
@@ -101,17 +102,15 @@ class ConditionalAvatarImage(ImageEntity):
         for idx, raw in enumerate(self._raw_rules):
             name = raw.get(CONF_RULE_NAME) or f"rule_{idx + 1}"
             try:
-                validated = await async_validate_conditions(
-                    self.hass, rule_conditions(raw)
-                )
-                test = await async_build_test(
-                    self.hass, validated, f"{self.entity_id} {name}"
+                test = await self._async_build_rule_test(
+                    raw, name, entities, templates
                 )
             except Exception as err:  # noqa: BLE001
-                _LOGGER.error("Skipping rule '%s': invalid conditions (%s)", name, err)
+                _LOGGER.error(
+                    "Skipping rule '%s': invalid conditions (%s)", name, err
+                )
                 self._invalid.append(name)
                 continue
-            collect_dependencies(validated, entities, templates)
             self._rules.append(_Rule(name, raw[CONF_RULE_IMAGE], test))
 
         self._evaluate()
@@ -136,6 +135,59 @@ class ConditionalAvatarImage(ImageEntity):
                     self.hass, self._handle_tick, timedelta(minutes=1)
                 )
             )
+
+    async def _async_build_rule_test(
+        self,
+        raw: dict[str, Any],
+        name: str,
+        entities: set[str],
+        templates: list[Template],
+    ) -> Callable[[], bool]:
+        """Build one function that is True when all of a rule's conditions pass.
+
+        Plain template conditions are evaluated directly (independent of Home
+        Assistant's internal condition API); every other condition type goes
+        through Home Assistant's own condition machinery.
+        """
+        conditions = rule_conditions(raw)
+        if not conditions:
+            raise ValueError("rule has no conditions")
+
+        tests: list[Callable[[], bool]] = []
+        others: list[dict[str, Any]] = []
+        for cfg in conditions:
+            if cfg.get("condition") == "template" and isinstance(
+                cfg.get("value_template"), str
+            ):
+                template = Template(cfg["value_template"], self.hass)
+                template.ensure_valid()
+                templates.append(template)
+                tests.append(self._template_test(template, name))
+            else:
+                others.append(cfg)
+
+        if others:
+            validated = await async_validate_conditions(self.hass, others)
+            collect_dependencies(validated, entities, templates)
+            tests.append(
+                await async_build_test(
+                    self.hass, validated, f"{self.entity_id} {name}"
+                )
+            )
+        return lambda: all(test() for test in tests)
+
+    @staticmethod
+    def _template_test(template: Template, name: str) -> Callable[[], bool]:
+        def _test() -> bool:
+            try:
+                return bool(
+                    result_as_boolean(template.async_render(parse_result=False))
+                )
+            except TemplateError as err:
+                _LOGGER.warning("Template of rule '%s' failed: %s", name, err)
+                return False
+
+        return _test
 
     @callback
     def _refresh(self) -> None:

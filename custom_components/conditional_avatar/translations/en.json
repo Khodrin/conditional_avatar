@@ -33,21 +33,21 @@
       },
       "add_rule": {
         "title": "Add a rule",
-        "description": "Give the rule a name and, optionally, a template condition. The next step lets you add more conditions with the visual editor. Rules are checked top to bottom and the first rule whose conditions all pass decides the picture.",
+        "description": "Rules are checked top to bottom; the first rule whose conditions all pass decides the picture. You choose the image on the next step.",
         "data": {
           "name": "Rule name (optional)",
-          "template": "Template condition (optional)"
+          "conditions": "Conditions"
         },
         "data_description": {
-          "template": "A Jinja template that must render true. Plain editor – pasting works here."
+          "conditions": "All conditions must be true. Same editor as in automations, including a Template condition."
         }
       },
       "edit_rule": {
         "title": "Edit rule",
-        "description": "Change the name or template condition. Conditions and the image follow on the next steps.",
+        "description": "Change the name or conditions. The image is shown on the next step.",
         "data": {
           "name": "Rule name (optional)",
-          "template": "Template condition (optional)"
+          "conditions": "Conditions"
         }
       },
       "manage_rule": {
@@ -81,21 +81,13 @@
           "image": "Image (URL or path)",
           "upload": "…or upload an image"
         }
-      },
-      "rule_conditions": {
-        "title": "Additional conditions",
-        "description": "Optional: add conditions with the visual editor. Together with the template from the previous step, ALL of them must pass. At least a template or one condition is required.",
-        "data": {
-          "conditions": "Conditions"
-        }
       }
     },
     "error": {
       "image_required": "Enter an image URL/path or upload a file.",
       "invalid_image": "Could not use this file. Supported: PNG, JPG, GIF, WebP, SVG.",
       "invalid_condition": "One of the conditions is not valid.",
-      "conditions_required": "Enter a template on the previous step or add at least one condition.",
-      "invalid_template": "This template is not valid."
+      "conditions_required": "Add at least one condition."
     }
   }
 }
