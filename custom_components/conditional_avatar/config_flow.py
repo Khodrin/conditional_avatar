@@ -155,6 +155,26 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
         lines.append(f"Default → {self._default}")
         return "\n".join(lines)
 
+    # ----- autosave --------------------------------------------------------
+
+    async def _async_persist(self) -> None:
+        """Write the current rules/default image to the config entry right away."""
+        rules = self._load()
+        new_options = {CONF_DEFAULT_IMAGE: self._default, CONF_RULES: rules}
+
+        orphaned = referenced_uploads(self.config_entry.options) - referenced_uploads(
+            new_options
+        )
+        for other in self.hass.config_entries.async_entries(DOMAIN):
+            if other.entry_id != self.config_entry.entry_id:
+                orphaned -= referenced_uploads(other.options)
+
+        if self.hass.config_entries.async_update_entry(
+            self.config_entry, options=new_options
+        ):
+            # Only delete files once the new options are safely stored.
+            await async_delete_uploads(self.hass, orphaned)
+
     # ----- main menu -----------------------------------------------------
 
     async def async_step_init(
@@ -245,8 +265,10 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
                 rule = {**self._draft, CONF_RULE_IMAGE: image}
                 if self._editing:
                     rules[self._selected] = rule
+                    await self._async_persist()
                     return await self.async_step_rule_menu()
                 rules.append(rule)
+                await self._async_persist()
                 return await self.async_step_init()
 
         if user_input is None and self._editing:
@@ -319,6 +341,7 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
         if i > 0:
             rules[i - 1], rules[i] = rules[i], rules[i - 1]
             self._selected = i - 1
+            await self._async_persist()
         return await self.async_step_rule_menu()
 
     async def async_step_move_down(
@@ -329,6 +352,7 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
         if i < len(rules) - 1:
             rules[i + 1], rules[i] = rules[i], rules[i + 1]
             self._selected = i + 1
+            await self._async_persist()
         return await self.async_step_rule_menu()
 
     async def async_step_delete_rule(
@@ -337,6 +361,7 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
         rules = self._load()
         rules.pop(self._selected)
         self._selected = 0
+        await self._async_persist()
         return await self.async_step_init()
 
     # ----- default image ---------------------------------------------------
@@ -352,6 +377,7 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
             )
             if image:
                 self._default = image
+                await self._async_persist()
                 return await self.async_step_init()
         schema = vol.Schema(
             {
@@ -372,16 +398,9 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
     async def async_step_save(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
+        """Finish. Everything is already stored; this just closes the dialog."""
         rules = self._load()
-        new_options = {CONF_DEFAULT_IMAGE: self._default, CONF_RULES: rules}
-
-        # Delete uploads this entry no longer uses (and nobody else does).
-        orphaned = referenced_uploads(self.config_entry.options) - referenced_uploads(
-            new_options
+        await self._async_persist()
+        return self.async_create_entry(
+            data={CONF_DEFAULT_IMAGE: self._default, CONF_RULES: rules}
         )
-        for other in self.hass.config_entries.async_entries(DOMAIN):
-            if other.entry_id != self.config_entry.entry_id:
-                orphaned -= referenced_uploads(other.options)
-        await async_delete_uploads(self.hass, orphaned)
-
-        return self.async_create_entry(data=new_options)

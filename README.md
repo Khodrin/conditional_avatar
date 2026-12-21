@@ -23,7 +23,7 @@ Create an avatar with a name and a default image, then click **Configure** on it
 - **Add a rule** – (1) name and **conditions** using the same visual editor as automations (State, Numeric state, Time, Sun, Zone, Template, And/Or/Not …), (2) the image. All conditions of a rule must pass.
 - **Edit, reorder or delete** – pick a rule, then Edit / Move up / Move down / Delete.
 - **Change default image**
-- **Save and apply** – nothing changes until you save.
+- **Done** – closes the dialog. Every change (add, edit, move, delete, default image) is saved and applied immediately.
 
 Rules are evaluated top to bottom; **the first rule whose conditions pass wins**, otherwise the default image is shown. The picture updates instantly when an entity or template used in a condition changes; time/sun conditions are re-checked every minute.
 

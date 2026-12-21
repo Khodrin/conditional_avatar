@@ -23,12 +23,12 @@
     "step": {
       "init": {
         "title": "Rules (first match wins)",
-        "description": "{rules}",
+        "description": "Changes are saved automatically.\n\n{rules}",
         "menu_options": {
           "add_rule": "Add a rule",
           "manage_rule": "Edit, reorder or delete a rule",
           "default_image": "Change default image",
-          "save": "Save and apply"
+          "save": "Done"
         }
       },
       "add_rule": {
@@ -58,7 +58,7 @@
       },
       "rule_menu": {
         "title": "Manage rule",
-        "description": "Selected: {rule}\n\n{rules}",
+        "description": "Selected: {rule}. Changes are saved automatically.\n\n{rules}",
         "menu_options": {
           "edit_rule": "Edit",
           "move_up": "Move up",
