@@ -3,20 +3,23 @@
     "step": {
       "user": {
         "title": "New conditional avatar",
-        "description": "Create an image entity whose picture changes based on conditions. Rules are added afterwards via the Configure button.",
+        "description": "Create an image entity and a text entity that change based on conditions. Rules are added afterwards via the Configure button.",
         "data": {
           "name": "Name",
           "default_image": "Default image (URL or path)",
-          "upload": "…or upload an image"
+          "upload": "…or upload an image",
+          "default_text": "Default text (optional)"
         },
         "data_description": {
-          "default_image": "Shown when no rule matches. A URL (https://…), a /local/… path (from /config/www) or a file path. Ignored if you upload a file."
+          "default_image": "Shown when no rule matches. A URL (https://…), a /local/… path (from /config/www) or a file path. Ignored if you upload a file.",
+          "default_text": "State of the text entity when no rule matches."
         }
       }
     },
     "error": {
       "image_required": "Enter an image URL/path or upload a file.",
-      "invalid_image": "Could not use this file. Supported: PNG, JPG, GIF, WebP, SVG."
+      "invalid_image": "Could not use this file. Supported: PNG, JPG, GIF, WebP, SVG.",
+      "text_too_long": "The text can be at most 255 characters long."
     }
   },
   "options": {
@@ -27,13 +30,13 @@
         "menu_options": {
           "add_rule": "Add a rule",
           "manage_rule": "Edit, reorder or delete a rule",
-          "default_image": "Change default image",
+          "default_image": "Change default image and text",
           "save": "Done"
         }
       },
       "add_rule": {
         "title": "Add a rule",
-        "description": "Rules are checked top to bottom; the first rule whose conditions all pass decides the picture. You choose the image on the next step.",
+        "description": "Rules are checked top to bottom; the first rule whose conditions all pass decides the picture and text. You choose those on the next step.",
         "data": {
           "name": "Rule name (optional)",
           "conditions": "Conditions"
@@ -44,7 +47,7 @@
       },
       "edit_rule": {
         "title": "Edit rule",
-        "description": "Change the name or conditions. The image is shown on the next step.",
+        "description": "Change the name or conditions. The image and text are shown on the next step.",
         "data": {
           "name": "Rule name (optional)",
           "conditions": "Conditions"
@@ -68,18 +71,26 @@
         }
       },
       "default_image": {
-        "title": "Default image",
+        "title": "Default image and text",
         "data": {
           "default_image": "Image (URL or path)",
-          "upload": "…or upload an image"
+          "upload": "…or upload an image",
+          "default_text": "Text (optional)"
+        },
+        "data_description": {
+          "default_text": "State of the text entity when no rule matches, or when the matching rule has no text."
         }
       },
       "rule_image": {
-        "title": "Rule image",
+        "title": "Rule image and text",
         "description": "Enter an image URL/path or upload a file. When editing, leave the field unchanged to keep the current picture.",
         "data": {
           "image": "Image (URL or path)",
-          "upload": "…or upload an image"
+          "upload": "…or upload an image",
+          "text": "Text (optional)"
+        },
+        "data_description": {
+          "text": "State of the text entity while this rule is active. Leave empty to use the default text."
         }
       }
     },
@@ -87,7 +98,15 @@
       "image_required": "Enter an image URL/path or upload a file.",
       "invalid_image": "Could not use this file. Supported: PNG, JPG, GIF, WebP, SVG.",
       "invalid_condition": "One of the conditions is not valid.",
-      "conditions_required": "Add at least one condition."
+      "conditions_required": "Add at least one condition.",
+      "text_too_long": "The text can be at most 255 characters long."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "text": {
+        "name": "Text"
+      }
     }
   }
 }

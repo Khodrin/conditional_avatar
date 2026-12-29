@@ -8,6 +8,9 @@ CONF_RULE_NAME = "name"
 CONF_RULE_CONDITION = "condition"
 CONF_RULE_IMAGE = "image"
 
+CONF_DEFAULT_TEXT = "default_text"
+CONF_RULE_TEXT = "text"
+
 CONF_UPLOAD = "upload"
 UPLOAD_PREFIX = "upload:"
 ALLOWED_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"}

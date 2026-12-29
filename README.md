@@ -4,32 +4,38 @@
 
 A Home Assistant helper that creates **image entities whose picture changes based on conditions** — e.g. a portrait that shows *home / away / asleep*, a house picture for day and night, or a washing-machine icon that switches while it's running.
 
-Each avatar is an `image.*` entity, so it works in the Picture Entity card, Picture Glance, notifications and more.
+Each avatar is an `image.*` entity, so it works in the Picture Entity card, Picture Glance, notifications and more. It comes with a **text entity** (`sensor.*_text`) whose state follows the same rules, e.g. *At home / Out / Sleeping*.
 
 ## Installation via HACS
 
 1. In HACS, open the three-dot menu → **Custom repositories**.
 2. Add `https://github.com/Khodrin/conditional_avatar` with category **Integration**.
 3. Search for **Conditional Avatar**, download it and **restart Home Assistant**.
-4. **Settings → Devices & services → Add integration → Conditional Avatar**. Each avatar appears on the Integrations page as an entry with one device and one `image` entity.
+4. **Settings → Devices & services → Add integration → Conditional Avatar**. Each avatar appears on the Integrations page as an entry with one device, one `image` entity and one text `sensor` entity.
 
 ### Manual installation
 Copy `custom_components/conditional_avatar` into `<config>/custom_components/` and restart.
 
 ## Usage
 
-Create an avatar with a name and a default image, then click **Configure** on it to manage rules:
+Create an avatar with a name, a default image and an optional default text, then click **Configure** on it to manage rules:
 
-- **Add a rule** – (1) name and **conditions** using the same visual editor as automations (State, Numeric state, Time, Sun, Zone, Template, And/Or/Not …), (2) the image. All conditions of a rule must pass.
+- **Add a rule** – (1) name and **conditions** using the same visual editor as automations (State, Numeric state, Time, Sun, Zone, Template, And/Or/Not …), (2) the image and an optional text. All conditions of a rule must pass.
 - **Edit, reorder or delete** – pick a rule, then Edit / Move up / Move down / Delete.
-- **Change default image**
-- **Done** – closes the dialog. Every change (add, edit, move, delete, default image) is saved and applied immediately.
+- **Change default image and text**
+- **Done** – closes the dialog. Every change (add, edit, move, delete, defaults) is saved and applied immediately.
 
-Rules are evaluated top to bottom; **the first rule whose conditions pass wins**, otherwise the default image is shown. The picture updates instantly when an entity or template used in a condition changes; time/sun conditions are re-checked every minute.
+Rules are evaluated top to bottom; **the first rule whose conditions pass wins**, otherwise the default image and text are shown. Both update instantly when an entity or template used in a condition changes; time/sun conditions are re-checked every minute.
+
+## Text entity
+
+- Its state is the text of the active rule, or the default text if no rule matches or the matching rule has no text. If that is empty too, the state is `unknown`.
+- Texts are set in the avatar's dialog and can be up to 255 characters long (Home Assistant's limit for states).
+- Avatars created before this feature get the entity automatically; add texts via **Configure**.
 
 ## Troubleshooting
 
-- The entity's attributes show `active_rule` and, if a rule's conditions could not be loaded, `invalid_rules`; the reason is logged as *Skipping rule …*.
+- The image entity's attributes show `active_rule` and, if a rule's conditions could not be loaded, `invalid_rules`; the reason is logged as *Skipping rule …*.
 - For details of every picture change enable debug logging:
   ```yaml
   logger:
@@ -47,8 +53,8 @@ Rules are evaluated top to bottom; **the first rule whose conditions pass wins**
 
 ## Entity attributes
 
-- `active_rule` – name of the matching rule, or `default`
-- `source` – the image currently shown
+- `active_rule` – name of the matching rule, or `default` (image and text entity)
+- `source` – the image currently shown (image entity)
 
 ## Dashboard
 

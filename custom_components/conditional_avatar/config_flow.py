@@ -12,7 +12,7 @@ from homeassistant.config_entries import (
     ConfigFlowResult,
     OptionsFlow,
 )
-from homeassistant.const import CONF_NAME
+from homeassistant.const import CONF_NAME, MAX_LENGTH_STATE_STATE
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.selector import (
@@ -28,10 +28,12 @@ from homeassistant.helpers.selector import (
 from .const import (
     ALLOWED_EXTENSIONS,
     CONF_DEFAULT_IMAGE,
+    CONF_DEFAULT_TEXT,
     CONF_RULE_CONDITIONS,
     CONF_RULE_IMAGE,
     CONF_RULE_NAME,
     CONF_RULE_TEMPLATE,
+    CONF_RULE_TEXT,
     CONF_RULES,
     CONF_UPLOAD,
     DOMAIN,
@@ -66,6 +68,22 @@ async def _image_from_input(
     return image
 
 
+async def _image_and_text_from_input(
+    hass: HomeAssistant,
+    user_input: dict[str, Any],
+    image_key: str,
+    text_key: str,
+    errors: dict[str, str],
+) -> tuple[str | None, str]:
+    """Return image reference and text; the image is None if there are errors."""
+    text = (user_input.get(text_key) or "").strip()
+    if len(text) > MAX_LENGTH_STATE_STATE:
+        # Checked first so that no upload is stored for a rejected form.
+        errors[text_key] = "text_too_long"
+        return None, text
+    return await _image_from_input(hass, user_input, image_key, errors), text
+
+
 def _suggest(user_input: dict[str, Any] | None) -> dict[str, Any] | None:
     if user_input is None:
         return None
@@ -82,20 +100,25 @@ class ConditionalAvatarConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
-            image = await _image_from_input(
-                self.hass, user_input, CONF_DEFAULT_IMAGE, errors
+            image, text = await _image_and_text_from_input(
+                self.hass, user_input, CONF_DEFAULT_IMAGE, CONF_DEFAULT_TEXT, errors
             )
             if image:
                 return self.async_create_entry(
                     title=user_input[CONF_NAME],
                     data={},
-                    options={CONF_DEFAULT_IMAGE: image, CONF_RULES: []},
+                    options={
+                        CONF_DEFAULT_IMAGE: image,
+                        CONF_DEFAULT_TEXT: text,
+                        CONF_RULES: [],
+                    },
                 )
         schema = vol.Schema(
             {
                 vol.Required(CONF_NAME): TextSelector(),
                 vol.Optional(CONF_DEFAULT_IMAGE): TextSelector(),
                 vol.Optional(CONF_UPLOAD): _upload_selector(),
+                vol.Optional(CONF_DEFAULT_TEXT): TextSelector(),
             }
         )
         return self.async_show_form(
@@ -118,6 +141,7 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
     def __init__(self) -> None:
         self._rules: list[dict[str, str]] | None = None
         self._default: str = ""
+        self._default_text: str = ""
         self._selected: int = 0
         self._draft: dict[str, Any] = {}
         self._editing: bool = False
@@ -133,6 +157,7 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
             CONF_RULE_NAME: rule.get(CONF_RULE_NAME, ""),
             CONF_RULE_CONDITIONS: conditions,
             CONF_RULE_IMAGE: rule[CONF_RULE_IMAGE],
+            CONF_RULE_TEXT: rule.get(CONF_RULE_TEXT, ""),
         }
 
     def _load(self) -> list[dict[str, str]]:
@@ -140,27 +165,40 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
             opts = self.config_entry.options
             self._rules = [self._normalise(r) for r in opts.get(CONF_RULES, [])]
             self._default = opts.get(CONF_DEFAULT_IMAGE, "")
+            self._default_text = opts.get(CONF_DEFAULT_TEXT, "")
         return self._rules
 
     @staticmethod
     def _label(i: int, rule: dict[str, str]) -> str:
         return f"{i + 1}. {rule.get(CONF_RULE_NAME) or 'rule'}"
 
+    @staticmethod
+    def _result(image: str, text: str) -> str:
+        return f'{image}, "{text}"' if text else image
+
     def _summary(self, highlight: int | None = None) -> str:
         rules = self._load()
         lines = []
         for i, r in enumerate(rules):
             mark = "➡ " if i == highlight else ""
-            lines.append(f"{mark}{self._label(i, r)} → {r[CONF_RULE_IMAGE]}")
-        lines.append(f"Default → {self._default}")
+            result = self._result(r[CONF_RULE_IMAGE], r[CONF_RULE_TEXT])
+            lines.append(f"{mark}{self._label(i, r)} → {result}")
+        lines.append(f"Default → {self._result(self._default, self._default_text)}")
         return "\n".join(lines)
 
     # ----- autosave --------------------------------------------------------
 
-    async def _async_persist(self) -> None:
-        """Write the current rules/default image to the config entry right away."""
+    def _options(self) -> dict[str, Any]:
         rules = self._load()
-        new_options = {CONF_DEFAULT_IMAGE: self._default, CONF_RULES: rules}
+        return {
+            CONF_DEFAULT_IMAGE: self._default,
+            CONF_DEFAULT_TEXT: self._default_text,
+            CONF_RULES: rules,
+        }
+
+    async def _async_persist(self) -> None:
+        """Write the current rules/defaults to the config entry right away."""
+        new_options = self._options()
 
         orphaned = referenced_uploads(self.config_entry.options) - referenced_uploads(
             new_options
@@ -191,7 +229,7 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
             description_placeholders={"rules": self._summary()},
         )
 
-    # ----- add / edit (step 1: name + conditions, step 2: image) -----------
+    # ----- add / edit (step 1: name + conditions, step 2: image + text) ----
 
     async def _async_rule_basics(
         self,
@@ -258,11 +296,15 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
         rules = self._load()
         errors: dict[str, str] = {}
         if user_input is not None:
-            image = await _image_from_input(
-                self.hass, user_input, CONF_RULE_IMAGE, errors
+            image, text = await _image_and_text_from_input(
+                self.hass, user_input, CONF_RULE_IMAGE, CONF_RULE_TEXT, errors
             )
             if image:
-                rule = {**self._draft, CONF_RULE_IMAGE: image}
+                rule = {
+                    **self._draft,
+                    CONF_RULE_IMAGE: image,
+                    CONF_RULE_TEXT: text,
+                }
                 if self._editing:
                     rules[self._selected] = rule
                     await self._async_persist()
@@ -273,7 +315,8 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
 
         if user_input is None and self._editing:
             suggested: dict[str, Any] | None = {
-                CONF_RULE_IMAGE: rules[self._selected][CONF_RULE_IMAGE]
+                CONF_RULE_IMAGE: rules[self._selected][CONF_RULE_IMAGE],
+                CONF_RULE_TEXT: rules[self._selected][CONF_RULE_TEXT],
             }
         else:
             suggested = _suggest(user_input)
@@ -281,6 +324,7 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
             {
                 vol.Optional(CONF_RULE_IMAGE): TextSelector(),
                 vol.Optional(CONF_UPLOAD): _upload_selector(),
+                vol.Optional(CONF_RULE_TEXT): TextSelector(),
             }
         )
         return self.async_show_form(
@@ -364,7 +408,7 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
         await self._async_persist()
         return await self.async_step_init()
 
-    # ----- default image ---------------------------------------------------
+    # ----- default image and text ------------------------------------------
 
     async def async_step_default_image(
         self, user_input: dict[str, Any] | None = None
@@ -372,23 +416,30 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
         self._load()
         errors: dict[str, str] = {}
         if user_input is not None:
-            image = await _image_from_input(
-                self.hass, user_input, CONF_DEFAULT_IMAGE, errors
+            image, text = await _image_and_text_from_input(
+                self.hass, user_input, CONF_DEFAULT_IMAGE, CONF_DEFAULT_TEXT, errors
             )
             if image:
                 self._default = image
+                self._default_text = text
                 await self._async_persist()
                 return await self.async_step_init()
         schema = vol.Schema(
             {
                 vol.Optional(CONF_DEFAULT_IMAGE): TextSelector(),
                 vol.Optional(CONF_UPLOAD): _upload_selector(),
+                vol.Optional(CONF_DEFAULT_TEXT): TextSelector(),
             }
         )
         return self.async_show_form(
             step_id="default_image",
             data_schema=self.add_suggested_values_to_schema(
-                schema, _suggest(user_input) or {CONF_DEFAULT_IMAGE: self._default}
+                schema,
+                _suggest(user_input)
+                or {
+                    CONF_DEFAULT_IMAGE: self._default,
+                    CONF_DEFAULT_TEXT: self._default_text,
+                },
             ),
             errors=errors,
         )
@@ -399,8 +450,5 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Finish. Everything is already stored; this just closes the dialog."""
-        rules = self._load()
         await self._async_persist()
-        return self.async_create_entry(
-            data={CONF_DEFAULT_IMAGE: self._default, CONF_RULES: rules}
-        )
+        return self.async_create_entry(data=self._options())

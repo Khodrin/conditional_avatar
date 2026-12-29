@@ -5,53 +5,21 @@ from __future__ import annotations
 import logging
 import mimetypes
 import os
-from collections.abc import Callable
-from dataclasses import dataclass
-from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from homeassistant.components.image import ImageEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
-from homeassistant.helpers.event import (
-    TrackTemplate,
-    TrackTemplateResult,
-    async_track_state_change_event,
-    async_track_template_result,
-    async_track_time_interval,
-)
-from homeassistant.exceptions import TemplateError
-from homeassistant.helpers.template import Template, result_as_boolean
 from homeassistant.util import dt as dt_util
 
-from .conditions import (
-    async_build_test,
-    async_validate_conditions,
-    collect_dependencies,
-    rule_conditions,
-)
-from .const import (
-    CONF_DEFAULT_IMAGE,
-    CONF_RULE_IMAGE,
-    CONF_RULE_NAME,
-    CONF_RULES,
-    DOMAIN,
-    UPLOAD_PREFIX,
-)
+from .const import CONF_DEFAULT_IMAGE, UPLOAD_PREFIX
+from .entity import device_info
 from .storage import resolve_upload
 
 _LOGGER = logging.getLogger(__name__)
-
-
-@dataclass
-class _Rule:
-    name: str
-    image: str
-    test: Callable[[], bool]
 
 
 async def async_setup_entry(
@@ -72,163 +40,35 @@ class ConditionalAvatarImage(ImageEntity):
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         super().__init__(hass)
-        self._entry = entry
+        self._evaluator = entry.runtime_data
         self._attr_unique_id = entry.entry_id
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, entry.entry_id)},
-            name=entry.title,
-            entry_type=DeviceEntryType.SERVICE,
-        )
+        self._attr_device_info = device_info(entry)
         self._default: str = entry.options.get(
             CONF_DEFAULT_IMAGE, entry.data.get(CONF_DEFAULT_IMAGE, "")
         )
-        self._raw_rules: list[dict[str, Any]] = list(
-            entry.options.get(CONF_RULES, [])
-        )
-        self._rules: list[_Rule] = []
-        self._invalid: list[str] = []
         self._source: str = ""
-        self._active_rule: str | None = None
         self._cache: tuple[str, bytes] | None = None
         self._attr_content_type = "image/png"
 
-    # ----- lifecycle -----------------------------------------------------
-
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
-
-        entities: set[str] = set()
-        templates: list[Template] = []
-        for idx, raw in enumerate(self._raw_rules):
-            name = raw.get(CONF_RULE_NAME) or f"rule_{idx + 1}"
-            try:
-                test = await self._async_build_rule_test(
-                    raw, name, entities, templates
-                )
-            except Exception as err:  # noqa: BLE001
-                _LOGGER.error(
-                    "Skipping rule '%s': invalid conditions (%s)", name, err
-                )
-                self._invalid.append(name)
-                continue
-            self._rules.append(_Rule(name, raw[CONF_RULE_IMAGE], test))
-
-        self._evaluate()
-
-        if entities:
-            self.async_on_remove(
-                async_track_state_change_event(
-                    self.hass, sorted(entities), self._handle_state_event
-                )
-            )
-        if templates:
-            tracker = async_track_template_result(
-                self.hass,
-                [TrackTemplate(tpl, None) for tpl in templates],
-                self._handle_template_update,
-            )
-            self.async_on_remove(tracker.async_remove)
-        if self._rules:
-            # Covers time/sun/area-target conditions that have no entity to watch.
-            self.async_on_remove(
-                async_track_time_interval(
-                    self.hass, self._handle_tick, timedelta(minutes=1)
-                )
-            )
-
-    async def _async_build_rule_test(
-        self,
-        raw: dict[str, Any],
-        name: str,
-        entities: set[str],
-        templates: list[Template],
-    ) -> Callable[[], bool]:
-        """Build one function that is True when all of a rule's conditions pass.
-
-        Plain template conditions are evaluated directly (independent of Home
-        Assistant's internal condition API); every other condition type goes
-        through Home Assistant's own condition machinery.
-        """
-        conditions = rule_conditions(raw)
-        if not conditions:
-            raise ValueError("rule has no conditions")
-
-        tests: list[Callable[[], bool]] = []
-        others: list[dict[str, Any]] = []
-        for cfg in conditions:
-            if cfg.get("condition") == "template" and isinstance(
-                cfg.get("value_template"), str
-            ):
-                template = Template(cfg["value_template"], self.hass)
-                template.ensure_valid()
-                templates.append(template)
-                tests.append(self._template_test(template, name))
-            else:
-                others.append(cfg)
-
-        if others:
-            validated = await async_validate_conditions(self.hass, others)
-            collect_dependencies(validated, entities, templates)
-            tests.append(
-                await async_build_test(
-                    self.hass, validated, f"{self.entity_id} {name}"
-                )
-            )
-        return lambda: all(test() for test in tests)
-
-    @staticmethod
-    def _template_test(template: Template, name: str) -> Callable[[], bool]:
-        def _test() -> bool:
-            try:
-                return bool(
-                    result_as_boolean(template.async_render(parse_result=False))
-                )
-            except TemplateError as err:
-                _LOGGER.warning("Template of rule '%s' failed: %s", name, err)
-                return False
-
-        return _test
+        self._update_source()
+        self.async_on_remove(
+            self._evaluator.async_add_listener(self._handle_rule_change)
+        )
 
     @callback
-    def _refresh(self) -> None:
-        if self._evaluate():
-            self.async_write_ha_state()
+    def _handle_rule_change(self) -> None:
+        self._update_source()
+        self.async_write_ha_state()
 
     @callback
-    def _handle_state_event(self, event: Event[EventStateChangedData]) -> None:
-        self._refresh()
-
-    @callback
-    def _handle_template_update(
-        self,
-        event: Event[EventStateChangedData] | None,
-        updates: list[TrackTemplateResult],
-    ) -> None:
-        self._refresh()
-
-    @callback
-    def _handle_tick(self, now: datetime) -> None:
-        self._refresh()
-
-    # ----- logic ---------------------------------------------------------
-
-    @callback
-    def _evaluate(self) -> bool:
-        """Pick the image. Returns True if the picture changed."""
-        source, active = self._default, None
-        for rule in self._rules:
-            try:
-                passed = rule.test()
-            except Exception as err:  # noqa: BLE001
-                _LOGGER.warning("Rule '%s' failed: %s", rule.name, err)
-                continue
-            if passed:
-                source, active = rule.image, rule.name
-                break
-
-        self._active_rule = active
+    def _update_source(self) -> None:
+        """Show the active rule's image; does nothing if it is already shown."""
+        rule = self._evaluator.active
+        source = rule.image if rule else self._default
         if source == self._source:
-            return False
+            return
 
         self._source = source
         self._cache = None
@@ -237,18 +77,20 @@ class ConditionalAvatarImage(ImageEntity):
         self._attr_content_type = guessed or "image/png"
         self._attr_image_last_updated = dt_util.utcnow()
         _LOGGER.debug(
-            "%s: now showing %s (%s)", self.entity_id, source, active or "default"
+            "%s: now showing %s (%s)",
+            self.entity_id,
+            source,
+            self._evaluator.active_name,
         )
-        return True
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         attrs: dict[str, Any] = {
-            "active_rule": self._active_rule or "default",
+            "active_rule": self._evaluator.active_name,
             "source": self._source,
         }
-        if self._invalid:
-            attrs["invalid_rules"] = self._invalid
+        if self._evaluator.invalid:
+            attrs["invalid_rules"] = self._evaluator.invalid
         return attrs
 
     # ----- image loading -------------------------------------------------
