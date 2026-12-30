@@ -19,9 +19,6 @@ from homeassistant.helpers.selector import (
     ConditionSelector,
     FileSelector,
     FileSelectorConfig,
-    SelectOptionDict,
-    SelectSelector,
-    SelectSelectorConfig,
     TextSelector,
 )
 
@@ -39,6 +36,12 @@ from .const import (
     DOMAIN,
 )
 from .conditions import async_validate_conditions, to_plain
+from .rules_table import (
+    ACTION_DELETE,
+    ACTION_EDIT,
+    ACTION_MOVE_UP,
+    RulesTableSelector,
+)
 from .storage import async_delete_uploads, async_store_upload, referenced_uploads
 
 _ACCEPT = ",".join(sorted(ALLOWED_EXTENSIONS))
@@ -176,13 +179,12 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
     def _result(image: str, text: str) -> str:
         return f'{image}, "{text}"' if text else image
 
-    def _summary(self, highlight: int | None = None) -> str:
+    def _summary(self) -> str:
         rules = self._load()
         lines = []
         for i, r in enumerate(rules):
-            mark = "➡ " if i == highlight else ""
             result = self._result(r[CONF_RULE_IMAGE], r[CONF_RULE_TEXT])
-            lines.append(f"{mark}{self._label(i, r)} → {result}")
+            lines.append(f"{self._label(i, r)} → {result}")
         lines.append(f"Default → {self._result(self._default, self._default_text)}")
         return "\n".join(lines)
 
@@ -193,7 +195,9 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
         return {
             CONF_DEFAULT_IMAGE: self._default,
             CONF_DEFAULT_TEXT: self._default_text,
-            CONF_RULES: rules,
+            # A copy: if the entry shared our list, later changes to it would
+            # look like "nothing changed" and would not be saved.
+            CONF_RULES: list(rules),
         }
 
     async def _async_persist(self) -> None:
@@ -308,7 +312,7 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
                 if self._editing:
                     rules[self._selected] = rule
                     await self._async_persist()
-                    return await self.async_step_rule_menu()
+                    return await self.async_step_manage_rule()
                 rules.append(rule)
                 await self._async_persist()
                 return await self.async_step_init()
@@ -333,80 +337,46 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
             errors=errors,
         )
 
-    # ----- manage a single rule (reorder / edit / delete) ------------------
+    # ----- table of all rules (edit / reorder / delete) --------------------
 
     async def async_step_manage_rule(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
+        """Show the table; every menu action in it submits this step."""
         rules = self._load()
         if user_input is not None:
-            self._selected = int(user_input["rule"])
-            return await self.async_step_rule_menu()
-        options = [
-            SelectOptionDict(value=str(i), label=self._label(i, r))
-            for i, r in enumerate(rules)
-        ]
+            if not (chosen := user_input.get("rules_table")):
+                return await self.async_step_init()  # "Back" button
+            await self._async_apply(chosen["action"], chosen["index"])
+            if chosen["action"] == ACTION_EDIT:
+                return await self.async_step_edit_rule()
+            if not rules:
+                return await self.async_step_init()
         return self.async_show_form(
             step_id="manage_rule",
             data_schema=vol.Schema(
                 {
-                    vol.Required("rule", default=str(self._selected)): SelectSelector(
-                        SelectSelectorConfig(options=options)
+                    vol.Optional("rules_table"): RulesTableSelector(
+                        self.hass, self.config_entry.entry_id, rules
                     )
                 }
             ),
         )
 
-    async def async_step_rule_menu(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
+    async def _async_apply(self, action: str, index: int) -> None:
+        """Select, delete or move a rule."""
         rules = self._load()
-        idx = self._selected
-        menu = ["edit_rule"]
-        if idx > 0:
-            menu.append("move_up")
-        if idx < len(rules) - 1:
-            menu.append("move_down")
-        menu += ["delete_rule", "init"]
-        return self.async_show_menu(
-            step_id="rule_menu",
-            menu_options=menu,
-            description_placeholders={
-                "rule": self._label(idx, rules[idx]),
-                "rules": self._summary(highlight=idx),
-            },
-        )
-
-    async def async_step_move_up(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        rules = self._load()
-        i = self._selected
-        if i > 0:
-            rules[i - 1], rules[i] = rules[i], rules[i - 1]
-            self._selected = i - 1
-            await self._async_persist()
-        return await self.async_step_rule_menu()
-
-    async def async_step_move_down(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        rules = self._load()
-        i = self._selected
-        if i < len(rules) - 1:
-            rules[i + 1], rules[i] = rules[i], rules[i + 1]
-            self._selected = i + 1
-            await self._async_persist()
-        return await self.async_step_rule_menu()
-
-    async def async_step_delete_rule(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        rules = self._load()
-        rules.pop(self._selected)
-        self._selected = 0
+        if action == ACTION_EDIT:
+            self._selected = index
+            return
+        if action == ACTION_DELETE:
+            rules.pop(index)
+        else:
+            other = index + (-1 if action == ACTION_MOVE_UP else 1)
+            if not 0 <= other < len(rules):
+                return
+            rules[index], rules[other] = rules[other], rules[index]
         await self._async_persist()
-        return await self.async_step_init()
 
     # ----- default image and text ------------------------------------------
 

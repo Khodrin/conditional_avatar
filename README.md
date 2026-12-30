@@ -21,7 +21,7 @@ Copy `custom_components/conditional_avatar` into `<config>/custom_components/` a
 Create an avatar with a name, a default image and an optional default text, then click **Configure** on it to manage rules:
 
 - **Add a rule** – (1) name and **conditions** using the same visual editor as automations (State, Numeric state, Time, Sun, Zone, Template, And/Or/Not …), (2) the image and an optional text. All conditions of a rule must pass.
-- **Edit, reorder or delete** – pick a rule, then Edit / Move up / Move down / Delete.
+- **Edit, reorder or delete a rule** – a table with the picture, name and text of every rule. The ⋮ menu of a row offers Edit / Move up / Move down / Delete.
 - **Change default image and text**
 - **Done** – closes the dialog. Every change (add, edit, move, delete, defaults) is saved and applied immediately.
 
@@ -35,6 +35,7 @@ Rules are evaluated top to bottom; **the first rule whose conditions pass wins**
 
 ## Troubleshooting
 
+- If the rules table stays empty, reload the browser page (or restart the companion app) once so that it picks up the table's script.
 - The image entity's attributes show `active_rule` and, if a rule's conditions could not be loaded, `invalid_rules`; the reason is logged as *Skipping rule …*.
 - For details of every picture change enable debug logging:
   ```yaml

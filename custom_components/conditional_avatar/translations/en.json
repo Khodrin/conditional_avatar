@@ -54,20 +54,11 @@
         }
       },
       "manage_rule": {
-        "title": "Choose a rule",
+        "title": "Rules (first match wins)",
+        "description": "Use the ⋮ menu of a rule to edit, move or delete it. Changes are saved automatically.",
+        "submit": "Back",
         "data": {
-          "rule": "Rule"
-        }
-      },
-      "rule_menu": {
-        "title": "Manage rule",
-        "description": "Selected: {rule}. Changes are saved automatically.\n\n{rules}",
-        "menu_options": {
-          "edit_rule": "Edit",
-          "move_up": "Move up",
-          "move_down": "Move down",
-          "delete_rule": "Delete",
-          "init": "Back"
+          "rules_table": "Rules"
         }
       },
       "default_image": {
@@ -106,6 +97,20 @@
     "sensor": {
       "text": {
         "name": "Text"
+      }
+    }
+  },
+  "selector": {
+    "rules_table": {
+      "options": {
+        "picture": "Picture",
+        "name": "Name",
+        "text": "Text",
+        "actions": "Actions",
+        "edit": "Edit",
+        "move_up": "Move up",
+        "move_down": "Move down",
+        "delete": "Delete"
       }
     }
   }

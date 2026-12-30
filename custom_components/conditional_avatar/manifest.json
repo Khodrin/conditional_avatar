@@ -3,7 +3,7 @@
   "name": "Conditional Avatar",
   "codeowners": ["@Khodrin"],
   "config_flow": true,
-  "dependencies": ["file_upload"],
+  "dependencies": ["file_upload", "frontend", "http"],
   "documentation": "https://github.com/Khodrin/conditional_avatar",
   "integration_type": "service",
   "iot_class": "calculated",
