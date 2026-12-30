@@ -18,7 +18,7 @@ Copy `custom_components/conditional_avatar` into `<config>/custom_components/` a
 
 ## Usage
 
-Create an avatar with a name, a default image and an optional default text, then click **Configure** on it to manage rules:
+Create an avatar with a name, a default image and an optional default text, then click **Configure** on it. The first page shows the current default image and text and lets you manage rules:
 
 - **Add a rule** – (1) name and **conditions** using the same visual editor as automations (State, Numeric state, Time, Sun, Zone, Template, And/Or/Not …), (2) the image and an optional text. All conditions of a rule must pass.
 - **Edit, reorder or delete a rule** – a table with the picture, name and text of every rule. The ⋮ menu of a row offers Edit / Move up / Move down / Delete.

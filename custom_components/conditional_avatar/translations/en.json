@@ -25,8 +25,8 @@
   "options": {
     "step": {
       "init": {
-        "title": "Rules (first match wins)",
-        "description": "Changes are saved automatically.\n\n{rules}",
+        "title": "Avatar settings",
+        "description": "Default image and text, used when no rule matches:\n\n{picture}\n\nText: {text}\n\nChanges are saved automatically.",
         "menu_options": {
           "add_rule": "Add a rule",
           "manage_rule": "Edit, reorder or delete a rule",

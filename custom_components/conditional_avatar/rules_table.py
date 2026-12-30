@@ -1,12 +1,14 @@
-"""The rules table of the options dialog: form field, script and pictures."""
+"""Rules table and pictures of the options dialog."""
 
 from __future__ import annotations
 
+import base64
 import hashlib
 from datetime import timedelta
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any
+from xml.sax.saxutils import quoteattr
 
 import voluptuous as vol
 from aiohttp import web
@@ -25,6 +27,7 @@ from homeassistant.helpers.selector import Selector
 from homeassistant.loader import async_get_integration
 
 from .const import (
+    CONF_DEFAULT_IMAGE,
     CONF_RULE_IMAGE,
     CONF_RULE_NAME,
     CONF_RULE_TEXT,
@@ -41,6 +44,7 @@ ACTION_DELETE = "delete"
 _SCRIPT_URL = f"/{DOMAIN}/rules-table.js"
 _SCRIPT_PATH = Path(__file__).parent / "www" / "rules-table.js"
 _PICTURE_URL = f"/api/{DOMAIN}/rule_picture/{{entry_id}}/{{key}}"
+_DEFAULT_KEY = "default"
 
 
 async def async_setup_rules_table(hass: HomeAssistant) -> None:
@@ -58,8 +62,33 @@ def _picture_key(image: str) -> str:
     return hashlib.sha256(image.encode()).hexdigest()[:32]
 
 
+def _signed_url(hass: HomeAssistant, entry_id: str, key: str) -> str:
+    return async_sign_path(
+        hass, _PICTURE_URL.format(entry_id=entry_id, key=key), timedelta(hours=1)
+    )
+
+
+def signed_thumbnail_url(hass: HomeAssistant, entry_id: str) -> str:
+    """URL under which the dialog can show the default picture."""
+    return _signed_url(hass, entry_id, _DEFAULT_KEY)
+
+
+def _thumbnail(data: bytes, content_type: str) -> bytes:
+    """Fit a picture into a small SVG.
+
+    Dialog descriptions show pictures at their own size, whatever size the
+    <img> asks for, so a photo would fill the whole dialog.
+    """
+    href = f"data:{content_type};base64,{base64.b64encode(data).decode()}"
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96">'
+        '<image width="96" height="96" preserveAspectRatio="xMinYMid"'
+        f" href={quoteattr(href)}/></svg>"
+    ).encode()
+
+
 class RulePictureView(HomeAssistantView):
-    """Serves the pictures of an avatar's rules (uploads have no URL)."""
+    """Serves an avatar's default and rule pictures (uploads have no URL)."""
 
     url = _PICTURE_URL
     name = f"api:{DOMAIN}:rule_picture"
@@ -71,18 +100,22 @@ class RulePictureView(HomeAssistantView):
         entry = hass.config_entries.async_get_entry(entry_id)
         if entry is None or entry.domain != DOMAIN:
             return web.Response(status=HTTPStatus.NOT_FOUND)
-        for rule in entry.options.get(CONF_RULES, []):
-            if _picture_key(rule[CONF_RULE_IMAGE]) == key:
-                loaded = await async_load_image(hass, rule[CONF_RULE_IMAGE])
-                if loaded:
-                    return web.Response(
-                        body=loaded[0],
-                        content_type=loaded[1],
-                        # Scripts inside an SVG must not run if opened directly.
-                        headers={"Content-Security-Policy": "sandbox"},
-                    )
-                break
-        return web.Response(status=HTTPStatus.NOT_FOUND)
+        if key == _DEFAULT_KEY:
+            image = entry.options.get(CONF_DEFAULT_IMAGE)
+        else:
+            images = (rule[CONF_RULE_IMAGE] for rule in entry.options.get(CONF_RULES, []))
+            image = next((i for i in images if _picture_key(i) == key), None)
+        if not image or not (loaded := await async_load_image(hass, image)):
+            return web.Response(status=HTTPStatus.NOT_FOUND)
+        data, content_type = loaded
+        if key == _DEFAULT_KEY:
+            data, content_type = _thumbnail(data, content_type), "image/svg+xml"
+        return web.Response(
+            body=data,
+            content_type=content_type,
+            # Scripts inside an SVG must not run if opened directly.
+            headers={"Content-Security-Policy": "sandbox"},
+        )
 
 
 class RulesTableSelector(Selector):
@@ -108,13 +141,8 @@ class RulesTableSelector(Selector):
                     {
                         CONF_RULE_NAME: rule[CONF_RULE_NAME] or f"rule_{i + 1}",
                         CONF_RULE_TEXT: rule[CONF_RULE_TEXT],
-                        "picture": async_sign_path(
-                            hass,
-                            _PICTURE_URL.format(
-                                entry_id=entry_id,
-                                key=_picture_key(rule[CONF_RULE_IMAGE]),
-                            ),
-                            timedelta(hours=1),
+                        "picture": _signed_url(
+                            hass, entry_id, _picture_key(rule[CONF_RULE_IMAGE])
                         ),
                     }
                     for i, rule in enumerate(rules)

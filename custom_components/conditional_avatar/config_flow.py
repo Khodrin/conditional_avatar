@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import voluptuous as vol
@@ -41,6 +42,7 @@ from .rules_table import (
     ACTION_EDIT,
     ACTION_MOVE_UP,
     RulesTableSelector,
+    signed_thumbnail_url,
 )
 from .storage import async_delete_uploads, async_store_upload, referenced_uploads
 
@@ -85,6 +87,11 @@ async def _image_and_text_from_input(
         errors[text_key] = "text_too_long"
         return None, text
     return await _image_from_input(hass, user_input, image_key, errors), text
+
+
+def _escape_markdown(text: str) -> str:
+    """Make text show up literally in a (Markdown) dialog description."""
+    return re.sub(r"([!-/:-@\[-`{-~])", r"\\\1", text)
 
 
 def _suggest(user_input: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -171,23 +178,6 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
             self._default_text = opts.get(CONF_DEFAULT_TEXT, "")
         return self._rules
 
-    @staticmethod
-    def _label(i: int, rule: dict[str, str]) -> str:
-        return f"{i + 1}. {rule.get(CONF_RULE_NAME) or 'rule'}"
-
-    @staticmethod
-    def _result(image: str, text: str) -> str:
-        return f'{image}, "{text}"' if text else image
-
-    def _summary(self) -> str:
-        rules = self._load()
-        lines = []
-        for i, r in enumerate(rules):
-            result = self._result(r[CONF_RULE_IMAGE], r[CONF_RULE_TEXT])
-            lines.append(f"{self._label(i, r)} → {result}")
-        lines.append(f"Default → {self._result(self._default, self._default_text)}")
-        return "\n".join(lines)
-
     # ----- autosave --------------------------------------------------------
 
     def _options(self) -> dict[str, Any]:
@@ -227,10 +217,14 @@ class ConditionalAvatarOptionsFlow(OptionsFlow):
         if rules:
             menu.append("manage_rule")
         menu += ["default_image", "save"]
+        picture = signed_thumbnail_url(self.hass, self.config_entry.entry_id)
         return self.async_show_menu(
             step_id="init",
             menu_options=menu,
-            description_placeholders={"rules": self._summary()},
+            description_placeholders={
+                "picture": f"![]({picture})",
+                "text": _escape_markdown(self._default_text) or "–",
+            },
         )
 
     # ----- add / edit (step 1: name + conditions, step 2: image + text) ----
